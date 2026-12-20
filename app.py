@@ -47,6 +47,18 @@ st.markdown("""<style>
 @media(max-width:640px){[data-testid="stMainBlockContainer"]{padding:4rem 1rem 3rem}
 [data-testid="stMain"] h1{font-size:1.65rem!important}
 .heat td{font-size:12px;padding:6px 1px}}
+.case-compare {container-type:inline-size}
+.case-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.case-grid.manual {grid-template-columns:repeat(3,minmax(0,1fr))}
+.case-cell {padding:12px 10px;border-radius:6px;background:#f6f8fa}
+.case-cell.truth {background:#e9eff5}
+.case-cell small {display:block;font-size:14px;color:#465462}
+.case-cell strong {display:block;font-size:17px;margin:4px 0}
+.case-cell span {font-size:13px;font-weight:600}
+.case-cell .yes {color:#136441}
+.case-cell .no {color:#9a3030}
+@container (max-width:545px){.case-grid:not(.manual){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:405px){.case-grid.manual{grid-template-columns:1fr}}
 </style>""",unsafe_allow_html=True)
 
 PAGES = ["Tổng quan", "Phân tích dữ liệu", "Tiền xử lý dữ liệu", "Đánh giá mô hình",
@@ -102,21 +114,47 @@ def severity_chart(frame, field):
         tooltip=[field,"Mức độ","Số vụ"])
     st.altair_chart(chart.properties(height=max(160,len(frame)*30)),width="stretch")
 
+def data_dictionary():
+    st.subheader("Thông tin các cột dữ liệu")
+    st.write("Tệp `rta.csv` có **32 cột gốc**, gồm 31 cột mô tả và nhãn `Accident_severity`. "
+             "Bảng dưới đây có thêm dòng `Hour` để giải thích cách chuyển đổi `Time` thành giờ nguyên.")
+    rows = []
+    for i, field in enumerate([*d.raw.columns, "Hour"], 1):
+        series = d.df[field] if field == "Hour" else d.raw[field]
+        if field == "Time":
+            role, kind = "Tách thành Hour", "Thời gian"
+        elif field == "Hour":
+            role, kind = "Đầu vào · tạo từ Time", "Số nguyên"
+        else:
+            role = "Nhãn mục tiêu" if field == r.TARGET else "Loại" if field in r.EXCLUDE else "Đầu vào"
+            kind = "Số nguyên" if field in r.NUM or field == "Number_of_casualties" else "Phân loại"
+        example = series.dropna()
+        if kind == "Phân loại":
+            example = example[~example.astype(str).str.strip().str.lower().isin(["na","unknown","?",""])]
+        value = str(int(example.iloc[0])) if kind == "Số nguyên" else str(example.iloc[0])
+        rows.append([i,field,d.names[field],kind,role,value])
+    table = pd.DataFrame(rows, columns=["STT","Tên cột","Ý nghĩa","Kiểu dữ liệu","Vai trò","Ví dụ"])
+    show(table, height=390, column_config={"STT":st.column_config.NumberColumn(width=50)})
+    st.caption("Mô hình dùng 22 cột gốc và Hour, tổng cộng 23 thuộc tính. Ví dụ, 17:02:00 được chuyển thành 17. Tám cột bị loại và nhãn mục tiêu không tham gia dự đoán.")
+
+
 def overview():
     counts = d.df[r.TARGET].value_counts()[r.LABELS]
     cm = d.models[model_key].cm
     mt = r.metrics(cm)
     st.caption("Dữ liệu: Road Traffic Accidents ([Kaggle](https://www.kaggle.com/competitions/road-traffic-accidents)) · Python, pandas, scikit-learn")
     st.write(f"Đề tài sử dụng cây quyết định CART để phân loại {FMT(len(d.raw))} hồ sơ tai nạn thành ba mức độ: thương nhẹ, thương nặng và tử vong. "
-             f"Trên {FMT(len(d.v))} hồ sơ kiểm tra, {model_key} nhận diện đúng {cm[1,1]} trong {cm[1].sum()} vụ thương nặng và {cm[2,2]} trong {cm[2].sum()} vụ tử vong.")
+             f"Trên {FMT(len(d.v))} hồ sơ kiểm tra, {model_key} nhận diện đúng {FMT(cm[0,0])} trong {FMT(cm[0].sum())} vụ thương nhẹ, {cm[1,1]} trong {cm[1].sum()} vụ thương nặng và {cm[2,2]} trong {cm[2].sum()} vụ tử vong.")
     runinfo(f"dữ liệu {FMT(len(d.df))} hồ sơ · 32 cột → 23 thuộc tính · 161 biến sau mã hóa",
             f"huấn luyện {FMT(len(d.tr))} · kiểm tra {FMT(len(d.te))} · phân tầng 80/20",
             f"{model_key} · độ sâu {d.models[model_key].clf.get_depth()} · {FMT(d.models[model_key].clf.get_n_leaves())} lá")
-    for col,(name,val,note) in zip(st.columns(4),[
+    for col,(name,val,note) in zip(st.columns(5),[
             ("Số hồ sơ",FMT(len(d.df)),"sau làm sạch"),("Accuracy",PCT(mt["Accuracy"]),model_key+" · tập kiểm tra"),
+            ("Recall thương nhẹ",PCT(cm[0,0]/cm[0].sum()),f"{FMT(cm[0,0])}/{FMT(cm[0].sum())} vụ"),
             ("Recall thương nặng",PCT(cm[1,1]/cm[1].sum()),f"{cm[1,1]}/{cm[1].sum()} vụ"),
             ("Recall tử vong",PCT(mt["Fatal_recall"]),f"{cm[2,2]}/{cm[2].sum()} vụ")]):
         col.metric(name,val,delta=note,delta_color="off",delta_arrow="off")
+    data_dictionary()
     with st.container(border=False):
         st.subheader("Phân bố mức độ nghiêm trọng")
         for k,n,c in zip(r.VI,counts,COLORS):
@@ -132,7 +170,7 @@ def overview():
         show(d.raw.head(100))
 
 def explore():
-    st.write("Chọn một thuộc tính để đối chiếu số vụ và tỷ lệ tử vong giữa các nhóm.")
+    st.write("Chọn một thuộc tính để so sánh số vụ và tỷ lệ thương nhẹ, thương nặng, tử vong giữa các nhóm.")
     field = st.selectbox("Thuộc tính phân tích",["Hour"]+[k for k in d.x if k!="Hour"],format_func=d.names.get)
     x = d.x[field].fillna("Missing")
     counts = pd.crosstab(x,d.df[r.TARGET])[r.LABELS]
@@ -143,9 +181,10 @@ def explore():
         st.subheader("Số vụ theo nhóm")
         severity_chart(counts.reset_index(),d.names[field])
     counts["Tổng"] = counts.sum(axis=1)
-    counts["Tỷ lệ tử vong"] = (counts["Tử vong"]/counts["Tổng"]).map(PCT)
+    for severity in r.VI:
+        counts["Tỷ lệ " + severity.lower()] = (counts[severity] / counts["Tổng"]).map(PCT)
     show(counts.reset_index())
-    st.caption("Tỷ lệ tử vong tính trên các vụ tai nạn đã ghi nhận trong từng nhóm. Dữ liệu không đo lưu lượng giao thông.")
+    st.caption("Mỗi tỷ lệ được tính trên tổng số vụ cùng hàng. Do làm tròn đến hai chữ số thập phân, tổng ba tỷ lệ có thể lệch 0,01 điểm phần trăm so với 100%.")
 
 def preprocess():
     cards([("Tập huấn luyện",FMT(len(d.tr))),("Tập kiểm tra",FMT(len(d.te))),("Sau mã hóa",len(d.models["M3"].features)),("Dòng trùng",int(d.raw.duplicated().sum()))])
@@ -238,42 +277,100 @@ def evaluate():
         st.graphviz_chart('digraph {node [shape=box style="rounded,filled" fillcolor="#f2f5f8" color="#8b9aaa"];'+';'.join(nodes)+'}',width="stretch")
         st.caption(f"Cây có độ sâu {b.clf.get_depth()} và {FMT(b.clf.get_n_leaves())} lá. Để xem đường đi đầy đủ, chọn Dự đoán tai nạn.")
 
+def compare_severity(predictions, actual=None):
+    labels = dict(zip(r.LABELS, r.VI))
+    cells = []
+    if actual is not None:
+        cells.append(f'<div class="case-cell truth"><small>Mức độ thực tế</small>'
+                     f'<strong>{labels[actual]}</strong><span>Hồ sơ gốc</span></div>')
+    for key in ("M1", "M2", "M3"):
+        predicted = predictions[key]
+        badge = ""
+        if actual is not None:
+            badge = ('<span class="yes">✓ Đúng</span>' if predicted == actual
+                     else '<span class="no">✗ Sai</span>')
+        cells.append(f'<div class="case-cell"><small>Dự đoán {key}</small>'
+                     f'<strong>{labels[predicted]}</strong>{badge}</div>')
+    layout = "case-grid manual" if actual is None else "case-grid"
+    st.markdown(f'<div class="case-compare"><div class="{layout}">'
+                + "".join(cells) + "</div></div>", unsafe_allow_html=True)
+
+
 def single():
-    k=model_key
-    b=d.models[k]
-    demo=d.models["M3"]
-    changed=(d.v==r.LABELS[2]) & (demo.pred==r.LABELS[2]) & (r.decide(demo.scores)!=demo.pred)
-    example=int(np.flatnonzero(changed)[0]) if changed.any() else 0
-    samples=["Ví dụ đổi nhãn ở M3"]+[f"Hồ sơ kiểm tra #{i+1}" for i in range(len(d.te))]
-    selected=st.selectbox("Chọn hồ sơ để thử",samples)
-    idx=example if selected==samples[0] else samples.index(selected)-1
-    sample=d.te.iloc[idx]
-    st.caption("Chỉnh sửa các trường bên dưới để thử tình huống khác. Danh mục giữ tên gốc trong rta.csv.")
-    values={}
-    with st.form(f"case_{idx}"):
-        for heading,ids in [("Thời gian và hiện trường",[22,0,11,17,18,12,13,14,15,16]),
-                            ("Phương tiện và va chạm",[20,7,8,9,10,19,21]),("Người lái xe",[1,2,3,4,5,6])]:
+    k = model_key
+    b = d.models[k]
+    mode = st.radio("Phương thức nhập dữ liệu",
+                    ["Chọn mẫu từ tập kiểm tra", "Tự nhập thông tin"],
+                    horizontal=True, key="prediction_mode")
+    actual = None
+    if mode == "Chọn mẫu từ tập kiểm tra":
+        demo = d.models["M3"]
+        changed = (d.v == r.LABELS[2]) & (demo.pred == r.LABELS[2]) & (r.decide(demo.scores) != demo.pred)
+        options = list(range(len(d.te)))
+        example = int(np.flatnonzero(changed)[0]) if changed.any() else None
+        if example is not None:
+            options.remove(example)
+            options.insert(0, example)
+
+        def title(i):
+            suffix = " · Ví dụ đổi nhãn ở M3" if i == example else ""
+            return f"Hồ sơ kiểm tra #{i+1}{suffix}"
+
+        idx = st.selectbox("Chọn hồ sơ", options, format_func=title, key="test_record")
+        x = d.te.iloc[[idx]]
+        values = x.iloc[0].fillna("Missing").to_dict()
+        actual = d.v.iloc[idx]
+        predictions = {key: model.pred.loc[x.index[0]] for key, model in d.models.items()}
+        with st.container(border=True):
+            compare_severity(predictions, actual)
+            with st.expander("Xem 23 thuộc tính của hồ sơ"):
+                st.caption("Mức độ thực tế chỉ dùng để đối chiếu, không thuộc 23 biến đầu vào.")
+                show(pd.DataFrame([{"Thuộc tính":d.names[f],
+                                    "Giá trị":str(int(v)) if f in r.NUM else str(v)}
+                                   for f,v in values.items()]), height=410)
+    else:
+        st.caption("Biểu mẫu độc lập. Giá trị gợi ý là trung vị cho cột số và nhóm phổ biến nhất cho cột phân loại trong tập huấn luyện. Bạn có thể thay đổi cả 23 trường.")
+        values = {}
+        groups = [
+            ("Thời gian và hiện trường", ["Hour","Day_of_week","Area_accident_occured",
+             "Light_conditions","Weather_conditions","Lanes_or_Medians","Road_allignment",
+             "Types_of_Junction","Road_surface_type","Road_surface_conditions"]),
+            ("Phương tiện và va chạm", ["Number_of_vehicles_involved","Type_of_vehicle",
+             "Owner_of_vehicle","Service_year_of_vehicle","Defect_of_vehicle",
+             "Type_of_collision","Vehicle_movement","Pedestrian_movement"]),
+            ("Người lái xe", ["Age_band_of_driver","Sex_of_driver","Educational_level",
+             "Vehicle_driver_relation","Driving_experience"])
+        ]
+        if st.button("Khôi phục giá trị gợi ý", key="reset_manual"):
+            for field in d.x:
+                st.session_state.pop("manual_"+field, None)
+        for heading,fields in groups:
             st.subheader(heading)
-            cols=st.columns(3)
-            for n,i in enumerate(ids):
-                field=d.x.columns[i]
-                val=sample[field]
-                col=cols[n%3]
+            cols = st.columns(3)
+            for n,field in enumerate(fields):
+                col = cols[n%3]
+                key = "manual_"+field
                 if field in r.NUM:
-                    lo,hi=(0,23) if field=="Hour" else (1,7)
-                    values[field]=col.number_input(d.names[field],lo,hi,int(val),help=field)
+                    lo,hi = (0,23) if field=="Hour" else (1,7)
+                    values[field] = col.number_input(d.names[field],lo,hi,
+                        int(d.tr[field].median()),key=key,help=field)
                 else:
-                    val="Missing" if pd.isna(val) else val
-                    opts=list(dict.fromkeys([*b.cats[field],val]))
-                    values[field]=col.selectbox(d.names[field],opts,index=opts.index(val),help=field)
-        submitted=st.form_submit_button("Dự đoán mức độ",type="primary",width="stretch")
-    if submitted:
-        x=pd.DataFrame([values],columns=d.x.columns)
+                    opts = list(b.cats[field])
+                    default = d.tr[field].mode().iat[0]
+                    values[field] = col.selectbox(d.names[field],opts,
+                        index=opts.index(default),key=key,help=field)
+        x = pd.DataFrame([values],columns=d.x.columns)
+    st.caption("Chọn mô hình ở thanh bên để xem điểm phân lớp và đường đi trong cây. Bảng so sánh luôn hiển thị cả ba mô hình.")
+    action = f"Xem điểm và đường đi của {k}" if actual is not None else "Dự đoán với cả 3 mô hình"
+    if st.button(action,type="primary",width="stretch", key="predict_case"):
         scores=r.score(b,x)
-        pred=r.decide(scores,b.ratio).iloc[0]
-        st.subheader("Kết quả · "+k+" · "+r.VI[r.LABELS.index(pred)])
-        if all(values[f]==("Missing" if pd.isna(sample[f]) else sample[f]) for f in values):
-            st.write("Nhãn thật của hồ sơ này · **"+r.VI[r.LABELS.index(d.v.iloc[idx])]+"**")
+        if actual is None:
+            predictions = {}
+            for key, model in d.models.items():
+                points = scores if key == k else r.score(model, x)
+                predictions[key] = r.decide(points, model.ratio).iloc[0]
+            compare_severity(predictions)
+        st.subheader("Điểm phân lớp · "+k)
         cards([(l,PCT(scores[t].iloc[0])) for t,l in zip(r.LABELS,r.VI)])
         st.caption("Điểm tại lá có tính trọng số của mô hình, không phải xác suất thương vong đã hiệu chuẩn.")
         if k=="M3":
