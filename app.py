@@ -48,8 +48,8 @@ st.markdown("""<style>
 [data-testid="stMain"] h1{font-size:1.65rem!important}
 .heat td{font-size:12px;padding:6px 1px}}
 .case-compare {container-type:inline-size}
-.case-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.case-grid.manual {grid-template-columns:repeat(3,minmax(0,1fr))}
+.case-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.case-grid.manual {grid-template-columns:1fr}
 .case-cell {padding:12px 10px;border-radius:6px;background:#f6f8fa}
 .case-cell.truth {background:#e9eff5}
 .case-cell small {display:block;font-size:14px;color:#465462}
@@ -57,8 +57,7 @@ st.markdown("""<style>
 .case-cell span {font-size:13px;font-weight:600}
 .case-cell .yes {color:#136441}
 .case-cell .no {color:#9a3030}
-@container (max-width:545px){.case-grid:not(.manual){grid-template-columns:repeat(2,minmax(0,1fr))}}
-@container (max-width:405px){.case-grid.manual{grid-template-columns:1fr}}
+@container (max-width:320px){.case-grid{grid-template-columns:1fr}}
 </style>""",unsafe_allow_html=True)
 
 PAGES = ["Tổng quan", "Phân tích dữ liệu", "Tiền xử lý dữ liệu", "Đánh giá mô hình",
@@ -81,8 +80,12 @@ with st.sidebar:
     page = PAGES.index(st.radio("Mục", PAGES, label_visibility="collapsed", key="navigation"))
     st.divider()
     st.markdown("**Cấu hình chạy**")
-    model_key = st.selectbox("Mô hình",list(r.TITLES),index=2,
-                             format_func=lambda k:f"{k} · {r.TITLES[k]}",key="model")
+    if page in (4, 5):
+        model_key = "M3"
+        st.markdown(f"**M3** · {r.TITLES[model_key]}")
+    else:
+        model_key = st.selectbox("Mô hình",list(r.TITLES),index=2,
+                                 format_func=lambda k:f"{k} · {r.TITLES[k]}",key="model")
     if model_key == "M3" and page == 3:
         ratio = st.slider("Ngưỡng mô phỏng",.20,1.,r.RATIO,.05,
                           help="Chỉ thay đổi phần mô phỏng. Dự đoán chính thức dùng 0,55.")
@@ -116,15 +119,12 @@ def severity_chart(frame, field):
 
 def data_dictionary():
     st.subheader("Thông tin các cột dữ liệu")
-    st.write("Tệp `rta.csv` có **32 cột gốc**, gồm 31 cột mô tả và nhãn `Accident_severity`. "
-             "Bảng dưới đây có thêm dòng `Hour` để giải thích cách chuyển đổi `Time` thành giờ nguyên.")
+    st.write("Tệp `rta.csv` có **32 cột gốc**, gồm 31 cột mô tả và nhãn `Accident_severity`.")
     rows = []
-    for i, field in enumerate([*d.raw.columns, "Hour"], 1):
-        series = d.df[field] if field == "Hour" else d.raw[field]
+    for i, field in enumerate(d.raw.columns, 1):
+        series = d.raw[field]
         if field == "Time":
-            role, kind = "Tách thành Hour", "Thời gian"
-        elif field == "Hour":
-            role, kind = "Đầu vào · tạo từ Time", "Số nguyên"
+            role, kind = "Cần chuyển đổi", "Thời gian"
         else:
             role = "Nhãn mục tiêu" if field == r.TARGET else "Loại" if field in r.EXCLUDE else "Đầu vào"
             kind = "Số nguyên" if field in r.NUM or field == "Number_of_casualties" else "Phân loại"
@@ -135,7 +135,6 @@ def data_dictionary():
         rows.append([i,field,d.names[field],kind,role,value])
     table = pd.DataFrame(rows, columns=["STT","Tên cột","Ý nghĩa","Kiểu dữ liệu","Vai trò","Ví dụ"])
     show(table, height=390, column_config={"STT":st.column_config.NumberColumn(width=50)})
-    st.caption("Mô hình dùng 22 cột gốc và Hour, tổng cộng 23 thuộc tính. Ví dụ, 17:02:00 được chuyển thành 17. Tám cột bị loại và nhãn mục tiêu không tham gia dự đoán.")
 
 
 def overview():
@@ -146,8 +145,11 @@ def overview():
     st.write(f"Đề tài sử dụng cây quyết định CART để phân loại {FMT(len(d.raw))} hồ sơ tai nạn thành ba mức độ: thương nhẹ, thương nặng và tử vong. "
              f"Trên {FMT(len(d.v))} hồ sơ kiểm tra, {model_key} nhận diện đúng {FMT(cm[0,0])} trong {FMT(cm[0].sum())} vụ thương nhẹ, {cm[1,1]} trong {cm[1].sum()} vụ thương nặng và {cm[2,2]} trong {cm[2].sum()} vụ tử vong.")
     runinfo(f"dữ liệu {FMT(len(d.df))} hồ sơ · 32 cột → 23 thuộc tính · 161 biến sau mã hóa",
-            f"huấn luyện {FMT(len(d.tr))} · kiểm tra {FMT(len(d.te))} · phân tầng 80/20",
             f"{model_key} · độ sâu {d.models[model_key].clf.get_depth()} · {FMT(d.models[model_key].clf.get_n_leaves())} lá")
+    total = len(d.tr) + len(d.te)
+    st.markdown(f"Chia dữ liệu phân tầng theo mức độ tai nạn · "
+                f"**Train** {FMT(len(d.tr))} hồ sơ ({len(d.tr)/total:.0%}) · "
+                f"**Test** {FMT(len(d.te))} hồ sơ ({len(d.te)/total:.0%})")
     for col,(name,val,note) in zip(st.columns(5),[
             ("Số hồ sơ",FMT(len(d.df)),"sau làm sạch"),("Accuracy",PCT(mt["Accuracy"]),model_key+" · tập kiểm tra"),
             ("Recall thương nhẹ",PCT(cm[0,0]/cm[0].sum()),f"{FMT(cm[0,0])}/{FMT(cm[0].sum())} vụ"),
@@ -162,7 +164,7 @@ def overview():
         st.caption("Vụ thương nhẹ chiếm phần lớn dữ liệu. Để hiểu khả năng phát hiện các vụ nghiêm trọng, cần xem thêm recall và precision từng lớp.")
     st.subheader("Quy trình thực nghiệm")
     st.markdown("**01 · Dữ liệu**　Đọc hồ sơ RTA, kiểm tra giá trị thiếu và phân bố nhãn.\n\n"
-                "**02 · Tiền xử lý**　Tách giờ, chọn 23 thuộc tính và chia phân tầng 80/20.\n\n"
+                "**02 · Tiền xử lý**　Làm sạch dữ liệu, chọn 23 thuộc tính và chia phân tầng 80/20.\n\n"
                 "**03 · Mô hình**　Huấn luyện CART mặc định, CART có trọng số và cây tối ưu.\n\n"
                 "**04 · Đánh giá**　Đối chiếu từng dự đoán với nhãn thật trên cùng tập kiểm tra.")
     st.caption("Ứng dụng phục vụ học tập và phân loại hồi cứu. Không dùng để điều phối cứu hộ hay đánh giá thương tích.")
@@ -187,22 +189,122 @@ def explore():
     st.caption("Mỗi tỷ lệ được tính trên tổng số vụ cùng hàng. Do làm tròn đến hai chữ số thập phân, tổng ba tỷ lệ có thể lệch 0,01 điểm phần trăm so với 100%.")
 
 def preprocess():
-    cards([("Tập huấn luyện",FMT(len(d.tr))),("Tập kiểm tra",FMT(len(d.te))),("Sau mã hóa",len(d.models["M3"].features)),("Dòng trùng",int(d.raw.duplicated().sum()))])
-    st.subheader("1 · Làm sạch và chọn thuộc tính")
-    st.write("Chuẩn hóa khoảng trắng, chuyển na, Unknown và ? thành giá trị thiếu. Tách giờ nguyên từ Time. Loại 8 biến về nạn nhân, thương vong và nguyên nhân để hạn chế rò rỉ nhãn và sử dụng thông tin hiện trường.")
-    rows = []
-    for k in d.raw:
-        field = "Hour" if k=="Time" else k
-        role = "Loại" if k in r.EXCLUDE else "Nhãn" if k==r.TARGET else "Tách giờ" if k=="Time" else "Số" if k in r.NUM else "One-hot"
-        rows.append([k,d.names[k],d.raw[k].isna().sum(),d.df[field].isna().sum(),role])
-    show(pd.DataFrame(rows,columns=["Cột gốc","Ý nghĩa","Trống ban đầu","Thiếu sau chuẩn hóa","Xử lý"]),height=350)
-    st.subheader("2 · Chia phân tầng và mã hóa")
-    st.write("Giữ tỷ lệ từng lớp với random_state = 42. Chỉ học phép biến đổi trên tập huấn luyện. Hai cột số dùng trung vị, 21 cột phân loại dùng nhóm Missing và One-Hot Encoding.")
-    show(pd.DataFrame({"Lớp":r.VI,"Huấn luyện":d.y.value_counts()[r.LABELS].values,
-        "Kiểm tra":d.v.value_counts()[r.LABELS].values,"Trọng số M1":[1]*3,"Trọng số M2, M3":list(r.WEIGHTS.values())}))
+    raw, clean, x = d.raw, d.df, d.x
+    prep = d.models["M3"].prep
+    cat_pipe = prep.named_transformers_["cat"]
+    encoder = cat_pipe.named_steps["one"]
+    num_fill = prep.named_transformers_["num"]
+    cat_fill = cat_pipe.named_steps["fill"]
+    # Chỉ dùng các bộ biến đổi đã học trên Train để kiểm tra kết quả điền thiếu.
+    filled = pd.DataFrame(cat_fill.transform(x[d.cat]), columns=d.cat, index=x.index)
+    filled[r.NUM] = num_fill.transform(x[r.NUM])
+    missing = x.isna().sum().sort_values(ascending=False)
+    missing = missing[missing > 0]
+    duplicates = int(raw.duplicated().sum())
+    features = prep.get_feature_names_out()
+    cards([("Hồ sơ gốc", FMT(len(raw))), ("Dòng trùng", FMT(duplicates)),
+           ("Thuộc tính đầu vào", x.shape[1]), ("Biến sau mã hóa", len(features))])
+
+    st.subheader("1 · Kiểm tra dữ liệu thiếu và trùng lặp")
+    st.write(f"Giữ lại **{FMT(len(x))}/{FMT(len(raw))} hồ sơ** sau khi loại dòng thiếu nhãn và dòng trùng. "
+             "Không lấy mẫu giảm số lượng hồ sơ trước khi chia tập.")
+    summary = []
+    for stage, frame in [("Dữ liệu gốc", raw), ("Sau chuẩn hóa", clean),
+                         ("Sau chọn thuộc tính", x), ("Sau điền thiếu", filled)]:
+        counts = frame.isna().sum()
+        summary.append([stage, frame.shape[1], int((counts > 0).sum()),
+                        FMT(counts.sum()), PCT(counts.sum()/frame.size)])
+    show(pd.DataFrame(summary, columns=["Giai đoạn", "Số cột", "Cột có ô thiếu", "Ô thiếu", "Tỷ lệ thiếu"]))
+    st.caption("Tỷ lệ thiếu tính trên tổng số ô ở từng giai đoạn. Dòng cuối tổng hợp kết quả của cả Train và Test sau bước 7.")
+    with st.expander(f"Xem {len(missing)} thuộc tính đầu vào có giá trị thiếu · {FMT(missing.sum())} ô"):
+        detail = [[k, d.names[k], int(n), PCT(n/len(x)), "Trung vị" if k in r.NUM else "Missing"]
+                  for k,n in missing.items()]
+        show(pd.DataFrame(detail, columns=["Thuộc tính", "Ý nghĩa", "Số ô thiếu", "Tỷ lệ thiếu", "Cách điền"]), height=390)
+        st.caption(f"Tỷ lệ từng thuộc tính tính trên {FMT(len(x))} hồ sơ trước khi điền thiếu.")
+
+    st.subheader("2 · Kiểm tra kiểu dữ liệu và giá trị bất thường")
+    numeric = raw.select_dtypes(include="number").shape[1]
+    st.write(f"Khi đọc CSV, có **{raw.shape[1]-numeric} cột dạng chuỗi** và **{numeric} cột dạng số**. "
+             "Kiểm tra định dạng thời gian và điều kiện hợp lệ của các cột đếm.")
+    checks = []
+    for k in [*r.NUM, "Number_of_casualties"]:
+        values = clean[k]
+        original = raw.loc[clean.index, "Time" if k == "Hour" else k]
+        invalid = original.notna() & values.isna()
+        checks.append([d.names[k], "Giờ từ 0 đến 23" if k == "Hour" else "Số nguyên dương",
+                       int(values.min()), int(values.max()), int(invalid.sum())])
+    show(pd.DataFrame(checks, columns=["Thuộc tính", "Điều kiện", "Min", "Max", "Không hợp lệ"]))
+    st.caption("Cột cuối đếm giá trị có dữ liệu gốc nhưng không chuyển được thành giá trị hợp lệ. "
+               "Vẫn giữ các vụ có nhiều xe hoặc nhiều người thương vong nếu số đếm hợp lệ.")
+
+    st.subheader("3 · Chuẩn hóa dữ liệu")
+    st.markdown("Bỏ khoảng trắng ở hai đầu chuỗi. Quy đổi chuỗi rỗng, `na`, `Unknown` và `?` "
+                "thành giá trị thiếu (`NaN`) trước khi điền ở bước 7.")
+    st.write(f"Sau chuẩn hóa, phát hiện thêm **{FMT(clean.isna().sum().sum()-raw.isna().sum().sum())} ô thiếu**. "
+             "Giữ nguyên thang đo của các biến số vì cây CART chia theo ngưỡng trên từng thuộc tính.")
+    with st.expander("Đối chiếu từng cột trước và sau chuẩn hóa"):
+        rows = [[k, d.names[k], int(raw[k].isna().sum()), int(clean["Hour" if k=="Time" else k].isna().sum())]
+                for k in raw]
+        show(pd.DataFrame(rows, columns=["Cột gốc","Ý nghĩa","Trống ban đầu","Thiếu sau chuẩn hóa"]), height=350)
+
+    st.subheader("4 · Tạo thuộc tính Hour từ Time")
+    st.markdown(f"Lấy phần giờ, bỏ phút và giây. Từ **{FMT(raw.Time.nunique())} thời điểm** khác nhau "
+                f"thu được **{clean.Hour.nunique()} giá trị giờ**. `Hour` thay thế `Time` trong đầu vào.")
+    examples = clean.Hour.dropna().drop_duplicates().head(3)
+    show(pd.DataFrame({"Time (thời điểm gốc)": raw.loc[examples.index, "Time"],
+                       "Hour (giờ nguyên)": examples.astype(int)}))
+
+    st.subheader("5 · Lựa chọn thuộc tính đầu vào")
+    st.markdown(f"Tách nhãn `{r.TARGET}` và loại **{len(r.EXCLUDE)} cột** khỏi {raw.shape[1]} cột gốc. "
+                f"Giữ **{x.shape[1]-1} cột gốc** và thêm **Hour**, gồm {len(r.NUM)} thuộc tính số và {len(d.cat)} thuộc tính phân loại.")
+    reasons = {"Casualty_severity": "Có thể tiết lộ trực tiếp mức độ thương tích.",
+               "Number_of_casualties": "Số người thương vong có thể chưa được xác nhận.",
+               "Cause_of_accident": "Nguyên nhân có thể cần kết luận điều tra."}
+    with st.expander("Các thuộc tính bị loại và lý do"):
+        rows = [[k, d.names[k], reasons.get(k, "Thông tin nạn nhân có thể chưa được ghi nhận.")] for k in r.EXCLUDE]
+        show(pd.DataFrame(rows, columns=["Cột bị loại", "Ý nghĩa", "Lý do"]))
+    with st.expander(f"Xem {x.shape[1]} thuộc tính được chọn"):
+        show(pd.DataFrame([[k, d.names[k], "Trung vị" if k in r.NUM else "Missing và One-Hot Encoding"]
+                           for k in x], columns=["Thuộc tính", "Ý nghĩa", "Cách xử lý"]))
+
+    st.subheader("6 · Phân chia tập huấn luyện và kiểm tra")
+    cards([("Train (80%)", FMT(len(d.tr))), ("Test (20%)", FMT(len(d.te)))])
+    st.markdown("Chia phân tầng theo mức độ tai nạn với `random_state = 42` để giữ tỷ lệ ba lớp gần với dữ liệu gốc.")
+    train_counts = d.y.value_counts().reindex(r.LABELS, fill_value=0)
+    test_counts = d.v.value_counts().reindex(r.LABELS, fill_value=0)
+    show(pd.DataFrame({"Mức độ": r.VI, "Tổng": (train_counts+test_counts).map(FMT),
+                       "Train":train_counts.map(FMT), "% Train":(train_counts/len(d.tr)).map(PCT),
+                       "Test":test_counts.map(FMT), "% Test":(test_counts/len(d.te)).map(PCT)}))
+    st.caption("Tỷ lệ mỗi lớp tính riêng trong từng tập. Trọng số khi huấn luyện M2 và M3 là 1 : 4 : 20 theo thứ tự nhẹ, nặng, tử vong. M1 dùng trọng số bằng nhau.")
+
+    st.subheader("7 · Xử lý giá trị thiếu và mã hóa One-Hot")
+    st.markdown("**Điền giá trị thiếu**")
+    st.write("SimpleImputer điền trung vị cho cột số và nhãn Missing cho cột phân loại. "
+             "Bộ điền thiếu và bộ mã hóa chỉ học trên Train, sau đó áp dụng cho cả Train và Test.")
+    st.caption(f"Số ô đã điền · Dạng số {FMT(x[r.NUM].isna().sum().sum())} · "
+               f"Phân loại {FMT(x[d.cat].isna().sum().sum())} · Còn thiếu {FMT(filled.isna().sum().sum())}")
+    examples = []
+    for k in missing.index[:3]:
+        idx = x[k].isna().idxmax()
+        examples.append([k, "NaN", str(filled.at[idx,k])])
+    if examples:
+        show(pd.DataFrame(examples, columns=["Thuộc tính", "Trước khi điền", "Sau khi điền"]))
+    st.markdown("**Mã hóa One-Hot**")
+    st.write(f"{len(d.cat)} thuộc tính phân loại tạo thành {len(features)-len(r.NUM)} biến nhị phân. "
+             f"Cộng thêm {len(r.NUM)} biến số, mô hình nhận **{len(features)} biến**.")
+    field = "Sex_of_driver"
+    sample = filled.drop_duplicates(subset=field)
+    names = encoder.get_feature_names_out(d.cat)
+    mask = np.char.startswith(names.astype(str), field+"_")
+    encoded = encoder.transform(sample[d.cat].to_numpy())[:,mask].toarray().astype(int)
+    example = pd.DataFrame(encoded, columns=[n.removeprefix(field+"_") for n in names[mask]])
+    example.insert(0, field, sample[field].to_list())
+    show(example)
+    st.caption("Ví dụ với giới tính tài xế. Mỗi nhóm đã học có một cột riêng. Giá trị 1 đánh dấu nhóm tương ứng.")
     with st.expander("Xem 10 dòng sau mã hóa"):
-        b=d.models["M3"]
-        show(pd.DataFrame(b.prep.transform(d.tr.head(10)).toarray(),columns=b.prep.get_feature_names_out()))
+        show(pd.DataFrame(prep.transform(d.tr.head(10)).toarray(), columns=features))
+
+
 def heat(cm):
     html = '<table class="heat"><tr><td>Thực tế ↓ / Dự đoán →</td>'+''.join(f"<td>{v}</td>" for v in r.VI)+'</tr>'
     for i,row in enumerate(cm):
@@ -277,20 +379,18 @@ def evaluate():
         st.graphviz_chart('digraph {node [shape=box style="rounded,filled" fillcolor="#f2f5f8" color="#8b9aaa"];'+';'.join(nodes)+'}',width="stretch")
         st.caption(f"Cây có độ sâu {b.clf.get_depth()} và {FMT(b.clf.get_n_leaves())} lá. Để xem đường đi đầy đủ, chọn Dự đoán tai nạn.")
 
-def compare_severity(predictions, actual=None):
+def show_prediction(predicted, actual=None):
     labels = dict(zip(r.LABELS, r.VI))
     cells = []
     if actual is not None:
         cells.append(f'<div class="case-cell truth"><small>Mức độ thực tế</small>'
                      f'<strong>{labels[actual]}</strong><span>Hồ sơ gốc</span></div>')
-    for key in ("M1", "M2", "M3"):
-        predicted = predictions[key]
-        badge = ""
-        if actual is not None:
-            badge = ('<span class="yes">✓ Đúng</span>' if predicted == actual
-                     else '<span class="no">✗ Sai</span>')
-        cells.append(f'<div class="case-cell"><small>Dự đoán {key}</small>'
-                     f'<strong>{labels[predicted]}</strong>{badge}</div>')
+    badge = ""
+    if actual is not None:
+        badge = ('<span class="yes">✓ Đúng</span>' if predicted == actual
+                 else '<span class="no">✗ Sai</span>')
+    cells.append(f'<div class="case-cell"><small>Dự đoán M3</small>'
+                 f'<strong>{labels[predicted]}</strong>{badge}</div>')
     layout = "case-grid manual" if actual is None else "case-grid"
     st.markdown(f'<div class="case-compare"><div class="{layout}">'
                 + "".join(cells) + "</div></div>", unsafe_allow_html=True)
@@ -304,8 +404,7 @@ def single():
                     horizontal=True, key="prediction_mode")
     actual = None
     if mode == "Chọn mẫu từ tập kiểm tra":
-        demo = d.models["M3"]
-        changed = (d.v == r.LABELS[2]) & (demo.pred == r.LABELS[2]) & (r.decide(demo.scores) != demo.pred)
+        changed = (d.v == r.LABELS[2]) & (b.pred == r.LABELS[2]) & (r.decide(b.scores) != b.pred)
         options = list(range(len(d.te)))
         example = int(np.flatnonzero(changed)[0]) if changed.any() else None
         if example is not None:
@@ -320,9 +419,8 @@ def single():
         x = d.te.iloc[[idx]]
         values = x.iloc[0].fillna("Missing").to_dict()
         actual = d.v.iloc[idx]
-        predictions = {key: model.pred.loc[x.index[0]] for key, model in d.models.items()}
         with st.container(border=True):
-            compare_severity(predictions, actual)
+            show_prediction(b.pred.iloc[idx], actual)
             with st.expander("Xem 23 thuộc tính của hồ sơ"):
                 st.caption("Mức độ thực tế chỉ dùng để đối chiếu, không thuộc 23 biến đầu vào.")
                 show(pd.DataFrame([{"Thuộc tính":d.names[f],
@@ -360,23 +458,17 @@ def single():
                     values[field] = col.selectbox(d.names[field],opts,
                         index=opts.index(default),key=key,help=field)
         x = pd.DataFrame([values],columns=d.x.columns)
-    st.caption("Chọn mô hình ở thanh bên để xem điểm phân lớp và đường đi trong cây. Bảng so sánh luôn hiển thị cả ba mô hình.")
-    action = f"Xem điểm và đường đi của {k}" if actual is not None else "Dự đoán với cả 3 mô hình"
+    action = "Xem điểm và đường đi của M3" if actual is not None else "Dự đoán với M3"
     if st.button(action,type="primary",width="stretch", key="predict_case"):
         scores=r.score(b,x)
         if actual is None:
-            predictions = {}
-            for key, model in d.models.items():
-                points = scores if key == k else r.score(model, x)
-                predictions[key] = r.decide(points, model.ratio).iloc[0]
-            compare_severity(predictions)
+            show_prediction(r.decide(scores, b.ratio).iloc[0])
         st.subheader("Điểm phân lớp · "+k)
         cards([(l,PCT(scores[t].iloc[0])) for t,l in zip(r.LABELS,r.VI)])
         st.caption("Điểm tại lá có tính trọng số của mô hình, không phải xác suất thương vong đã hiệu chuẩn.")
-        if k=="M3":
-            fatal=scores[r.LABELS[2]].iloc[0]
-            best=scores[r.LABELS[:2]].iloc[0].max()
-            st.write(f"Điểm tử vong {fatal:.4f} {'≥' if fatal>=r.RATIO*best else '<'} 0,55 × {best:.4f}. Nhãn trước ngưỡng là {r.VI[r.LABELS.index(r.decide(scores).iloc[0])]}.")
+        fatal=scores[r.LABELS[2]].iloc[0]
+        best=scores[r.LABELS[:2]].iloc[0].max()
+        st.write(f"Điểm tử vong {fatal:.4f} {'≥' if fatal>=r.RATIO*best else '<'} 0,55 × {best:.4f}. Nhãn trước ngưỡng là {r.VI[r.LABELS.index(r.decide(scores).iloc[0])]}.")
         st.subheader("Đường đi từ gốc đến lá")
         row=b.prep.transform(x)
         tree=b.clf.tree_
